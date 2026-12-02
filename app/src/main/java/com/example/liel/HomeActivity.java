@@ -15,7 +15,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.example.liel.databinding.ActivityHomeBinding;
 
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
@@ -37,12 +40,13 @@ import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
 
-public class HomeActivity extends AppCompatActivity {
+public class HomeActivity extends BaseActivity {
 
     private FirebaseAuth auth;
     private FirebaseFirestore db;
 
-    private LinearLayout partiesContainer;
+    private ActivityHomeBinding binding;
+    private PartyAdapter partyAdapter;
     private TextView emptyPartiesText;
 
     private ListenerRegistration partiesListener;
@@ -50,9 +54,10 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_home);
+        binding = ActivityHomeBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
 
-        // שלב 6: בקשת הרשאה להתראות באנדרואיד 13 ומעלה
+        // בקשת הרשאה להתראות באנדרואיד 13 ומעלה
         if (Build.VERSION.SDK_INT >= 33) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
@@ -67,8 +72,13 @@ public class HomeActivity extends AppCompatActivity {
         auth = FirebaseAuth.getInstance();
         db = FirebaseFirestore.getInstance();
 
-        partiesContainer = findViewById(R.id.partiesContainer);
-        emptyPartiesText = findViewById(R.id.emptyPartiesText);
+        emptyPartiesText = binding.emptyPartiesText;
+        partyAdapter = new PartyAdapter(
+                this::openParty,
+                this::confirmDeleteParty
+        );
+        binding.partiesList.setLayoutManager(new LinearLayoutManager(this));
+        binding.partiesList.setAdapter(partyAdapter);
 
         FirebaseUser user = auth.getCurrentUser();
 
@@ -78,8 +88,17 @@ public class HomeActivity extends AppCompatActivity {
             return;
         }
 
-        findViewById(R.id.createPartyButton)
-                .setOnClickListener(v -> showCreatePartyDialog());
+        // כפתור יצירת מסיבה
+        binding.createPartyButton.setOnClickListener(v -> showCreatePartyDialog());
+
+        // פתיחת העוזרת החכמה
+        binding.assistantButton.setOnClickListener(v -> {
+                    Intent intent = new Intent(
+                            HomeActivity.this,
+                            AssistantActivity.class
+                    );
+                    startActivity(intent);
+                });
 
         loadParties(user.getUid());
     }
@@ -241,10 +260,9 @@ public class HomeActivity extends AppCompatActivity {
                         return;
                     }
 
-                    partiesContainer.removeAllViews();
-
                     if (snapshots.isEmpty()) {
                         emptyPartiesText.setVisibility(View.VISIBLE);
+                        partyAdapter.setRows(Collections.emptyList());
                         return;
                     }
 
@@ -287,26 +305,20 @@ public class HomeActivity extends AppCompatActivity {
                             (a, b) -> compareDates(a, b, true)
                     );
 
+                    List<PartyRow> rows = new ArrayList<>();
                     if (!upcomingParties.isEmpty()) {
-
-                        addSectionTitle("🎉 המסיבות הקרובות");
-
-                        for (DocumentSnapshot document :
-                                upcomingParties) {
-
-                            addPartyCard(document);
+                        rows.add(PartyRow.header("🎉 המסיבות הקרובות"));
+                        for (DocumentSnapshot document : upcomingParties) {
+                            rows.add(PartyRow.party(document));
                         }
                     }
-
                     if (!pastParties.isEmpty()) {
-
-                        addSectionTitle("📁 מסיבות שעברו");
-
+                        rows.add(PartyRow.header("📁 מסיבות שעברו"));
                         for (DocumentSnapshot document : pastParties) {
-
-                            addPartyCard(document);
+                            rows.add(PartyRow.party(document));
                         }
                     }
+                    partyAdapter.setRows(rows);
                 });
     }
 
@@ -368,141 +380,95 @@ public class HomeActivity extends AppCompatActivity {
                 : firstDate.compareTo(secondDate);
     }
 
-    // כותרת של כל אזור
-    private void addSectionTitle(String title) {
-
-        TextView sectionTitle = new TextView(this);
-
-        sectionTitle.setText(title);
-        sectionTitle.setTextSize(21);
-        sectionTitle.setTextColor(0xFFB92D68);
-        sectionTitle.setTypeface(
-                null,
-                android.graphics.Typeface.BOLD
-        );
-        sectionTitle.setGravity(Gravity.RIGHT);
-        sectionTitle.setPadding(5, 30, 5, 15);
-        sectionTitle.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-
-        partiesContainer.addView(sectionTitle);
+    private void openParty(DocumentSnapshot document) {
+        Intent intent = new Intent(this, PartyActivity.class);
+        intent.putExtra("partyId", document.getId());
+        intent.putExtra("partyName", document.getString("name"));
+        intent.putExtra("partyDate", document.getString("date"));
+        intent.putExtra("partyLocation", document.getString("location"));
+        startActivity(intent);
     }
 
-    // יצירת כרטיס מסיבה
-    private void addPartyCard(DocumentSnapshot document) {
-
-        String name = document.getString("name");
-        String date = document.getString("date");
-        String location = document.getString("location");
-
-        if (name == null) {
-            name = "מסיבה ללא שם";
-        }
-
-        if (date == null) {
-            date = "לא הוגדר תאריך";
-        }
-
-        if (location == null || location.isEmpty()) {
-            location = "לא הוגדר מיקום";
-        }
-
-        final String savedName = name;
-        final String savedDate = date;
-        final String savedLocation = location;
-        final String savedPartyId = document.getId();
-
-        LinearLayout cardRow = new LinearLayout(this);
-        cardRow.setOrientation(LinearLayout.HORIZONTAL);
-        cardRow.setGravity(Gravity.CENTER_VERTICAL);
-        cardRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-
-        LinearLayout.LayoutParams rowParams =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                );
-
-        rowParams.bottomMargin = 20;
-        cardRow.setLayoutParams(rowParams);
-
-        // פרטי המסיבה
-        TextView partyCard = new TextView(this);
-
-        partyCard.setText(
-                savedName
-                        + "\nתאריך: " + savedDate
-                        + "\nמיקום: " + savedLocation
-        );
-
-        partyCard.setTextSize(17);
-        partyCard.setTextColor(0xFFB92D68);
-        partyCard.setTypeface(
-                null,
-                android.graphics.Typeface.BOLD
-        );
-        partyCard.setGravity(Gravity.RIGHT);
-        partyCard.setPadding(30, 25, 30, 25);
-        partyCard.setBackgroundResource(
-                R.drawable.edit_text_background
-        );
-
-        LinearLayout.LayoutParams cardParams =
-                new LinearLayout.LayoutParams(
-                        0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        1
-                );
-
-        partyCard.setLayoutParams(cardParams);
-        partyCard.setClickable(true);
-
-        // פתיחת המסיבה גם אם התאריך שלה עבר
-        partyCard.setOnClickListener(v -> {
-
-            Intent intent = new Intent(
-                    HomeActivity.this,
-                    PartyActivity.class
-            );
-
-            intent.putExtra("partyId", savedPartyId);
-            intent.putExtra("partyName", savedName);
-            intent.putExtra("partyDate", savedDate);
-            intent.putExtra("partyLocation", savedLocation);
-
-            startActivity(intent);
-        });
-
-        // כפתור מחיקה
-        TextView deleteButton = new TextView(this);
-
-        deleteButton.setText("מחיקה");
-        deleteButton.setTextSize(14);
-        deleteButton.setTextColor(0xFFB92D68);
-        deleteButton.setGravity(Gravity.CENTER);
-        deleteButton.setPadding(15, 20, 15, 20);
-        deleteButton.setBackgroundResource(
-                R.drawable.edit_text_background
-        );
-
-        LinearLayout.LayoutParams deleteParams =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                );
-
-        deleteParams.setMargins(10, 0, 0, 0);
-        deleteButton.setLayoutParams(deleteParams);
-
-        deleteButton.setOnClickListener(v ->
-                confirmDeleteParty(document)
-        );
-
-        cardRow.addView(partyCard);
-        cardRow.addView(deleteButton);
-
-        partiesContainer.addView(cardRow);
+    private static final class PartyRow {
+        final String title;
+        final DocumentSnapshot party;
+        private PartyRow(String title, DocumentSnapshot party) { this.title = title; this.party = party; }
+        static PartyRow header(String title) { return new PartyRow(title, null); }
+        static PartyRow party(DocumentSnapshot party) { return new PartyRow(null, party); }
     }
 
+    private final class PartyAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private static final int TYPE_HEADER = 0;
+        private static final int TYPE_PARTY = 1;
+        private final List<PartyRow> rows = new ArrayList<>();
+        private final PartyClickListener partyClickListener;
+        private final PartyClickListener deleteClickListener;
+
+        PartyAdapter(PartyClickListener partyClickListener, PartyClickListener deleteClickListener) {
+            this.partyClickListener = partyClickListener;
+            this.deleteClickListener = deleteClickListener;
+        }
+        void setRows(List<PartyRow> newRows) {
+            rows.clear(); rows.addAll(newRows); notifyDataSetChanged();
+        }
+        @Override public int getItemViewType(int position) {
+            return rows.get(position).party == null ? TYPE_HEADER : TYPE_PARTY;
+        }
+        @Override public RecyclerView.ViewHolder onCreateViewHolder(android.view.ViewGroup parent, int viewType) {
+            if (viewType == TYPE_HEADER) {
+                TextView header = new TextView(parent.getContext());
+                header.setTextSize(21); header.setTextColor(0xFFB92D68);
+                header.setTypeface(null, android.graphics.Typeface.BOLD);
+                header.setGravity(Gravity.RIGHT); header.setPadding(5, 30, 5, 15);
+                header.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                return new HeaderHolder(header);
+            }
+            LinearLayout row = new LinearLayout(parent.getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            RecyclerView.LayoutParams rowParams = new RecyclerView.LayoutParams(
+                    RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = 20; row.setLayoutParams(rowParams);
+            TextView details = new TextView(parent.getContext());
+            details.setTextSize(17); details.setTextColor(0xFFB92D68);
+            details.setTypeface(null, android.graphics.Typeface.BOLD); details.setGravity(Gravity.RIGHT);
+            details.setPadding(30, 25, 30, 25); details.setBackgroundResource(R.drawable.edit_text_background);
+            row.addView(details, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            TextView delete = new TextView(parent.getContext());
+            delete.setText("מחיקה"); delete.setTextSize(14); delete.setTextColor(0xFFB92D68);
+            delete.setGravity(Gravity.CENTER); delete.setPadding(15, 20, 15, 20);
+            delete.setBackgroundResource(R.drawable.edit_text_background);
+            LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            deleteParams.setMargins(10, 0, 0, 0); row.addView(delete, deleteParams);
+            return new PartyHolder(row, details, delete);
+        }
+        @Override public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+            PartyRow row = rows.get(position);
+            if (holder instanceof HeaderHolder) { ((HeaderHolder) holder).title.setText(row.title); return; }
+            PartyHolder partyHolder = (PartyHolder) holder;
+            DocumentSnapshot document = row.party;
+            String name = document.getString("name"), date = document.getString("date"), location = document.getString("location");
+            partyHolder.details.setText((name == null ? "מסיבה ללא שם" : name)
+                    + "\nתאריך: " + (date == null ? "לא הוגדר תאריך" : date)
+                    + "\nמיקום: " + (location == null || location.isEmpty() ? "לא הוגדר מיקום" : location));
+            partyHolder.details.setOnClickListener(v -> partyClickListener.onClick(document));
+            partyHolder.delete.setOnClickListener(v -> deleteClickListener.onClick(document));
+        }
+        @Override public int getItemCount() { return rows.size(); }
+    }
+
+    private interface PartyClickListener { void onClick(DocumentSnapshot document); }
+    private static final class HeaderHolder extends RecyclerView.ViewHolder {
+        final TextView title;
+        HeaderHolder(TextView title) { super(title); this.title = title; }
+    }
+    private static final class PartyHolder extends RecyclerView.ViewHolder {
+        final TextView details, delete;
+        PartyHolder(View itemView, TextView details, TextView delete) {
+            super(itemView); this.details = details; this.delete = delete;
+        }
+    }
     // אישור לפני מחיקת מסיבה וכל הנתונים שלה
     private void confirmDeleteParty(DocumentSnapshot document) {
 

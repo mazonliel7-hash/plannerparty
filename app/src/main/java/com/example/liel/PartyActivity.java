@@ -7,35 +7,33 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import com.example.liel.databinding.ActivityPartyBinding;
 
-public class PartyActivity extends AppCompatActivity {
+public class PartyActivity extends BaseActivity {
+
+    private ActivityPartyBinding binding;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_party);
-
-        TextView partyNameText = findViewById(R.id.partyNameText);
-        TextView partyDateText = findViewById(R.id.partyDateText);
-        TextView partyLocationText = findViewById(R.id.partyLocationText);
+        binding = ActivityPartyBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
 
         String name = getIntent().getStringExtra("partyName");
         String date = getIntent().getStringExtra("partyDate");
         String location = getIntent().getStringExtra("partyLocation");
 
-        partyNameText.setText(name == null ? "המסיבה שלי" : name);
+        if (savedInstanceState == null) {
+            getSupportFragmentManager()
+                    .beginTransaction()
+                    .replace(binding.partyOverviewContainer.getId(),
+                            PartyOverviewFragment.newInstance(name, date, location))
+                    .commit();
+        }
 
-        partyDateText.setText("📅 תאריך: " +
-                (date == null ? "לא הוגדר" : date));
+        binding.backButton.setOnClickListener(v -> finish());
 
-        partyLocationText.setText("📍 מיקום: " +
-                (location == null || location.isEmpty()
-                        ? "לא הוגדר" : location));
-
-        TextView backButton = findViewById(R.id.backButton);
-        backButton.setOnClickListener(v -> finish());
-
-        findViewById(R.id.guestsTasksButton).setOnClickListener(v -> {
+        binding.guestsTasksButton.setOnClickListener(v -> {
 
             Intent intent = new Intent(
                     PartyActivity.this,
@@ -56,7 +54,7 @@ public class PartyActivity extends AppCompatActivity {
         });
 
         // מעבר למסך ניהול התקציב
-        findViewById(R.id.budgetButton).setOnClickListener(v -> {
+        binding.budgetButton.setOnClickListener(v -> {
 
             Intent intent = new Intent(
                     PartyActivity.this,
@@ -71,12 +69,7 @@ public class PartyActivity extends AppCompatActivity {
             startActivity(intent);
         });
 
-        findViewById(R.id.aiButton).setOnClickListener(v ->
-                Toast.makeText(
-                        this,
-                        "נחבר את העוזרת החכמה בהמשך",
-                        Toast.LENGTH_SHORT
-                ).show()
-        );
+        binding.aiButton.setOnClickListener(v ->
+                startActivity(new Intent(this, AssistantActivity.class)));
     }
 }

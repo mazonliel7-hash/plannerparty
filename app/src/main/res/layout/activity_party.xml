@@ -36,36 +36,11 @@
             android:layout_marginTop="25dp"
             android:layout_marginBottom="25dp" />
 
-        <TextView
-            android:id="@+id/partyNameText"
+        <FrameLayout
+            android:id="@+id/partyOverviewContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="שם המסיבה"
-            android:textSize="27sp"
-            android:textStyle="bold"
-            android:textColor="#D82F73"
-            android:gravity="center"
-            android:padding="15dp" />
-
-        <TextView
-            android:id="@+id/partyDateText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="תאריך המסיבה"
-            android:textSize="19sp"
-            android:textColor="#B92D68"
-            android:gravity="center"
-            android:padding="10dp" />
-
-        <TextView
-            android:id="@+id/partyLocationText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="מיקום המסיבה"
-            android:textSize="19sp"
-            android:textColor="#B92D68"
-            android:gravity="center"
-            android:padding="10dp" />
+            android:layout_marginTop="8dp" />
 
         <TextView
             android:layout_width="match_parent"

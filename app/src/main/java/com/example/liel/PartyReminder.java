@@ -5,18 +5,22 @@ import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Map;
 
 public class PartyReminder {
 
-    // מצב בדיקה: true = התראה תוך דקה
-    // אחרי הבדיקה לשנות ל-false
-    private static final boolean TEST_MODE = true;
+    private static final String PREFS_NAME = "scheduled_party_reminders";
+    private static final String PREF_KEY_PREFIX = "party_";
 
     public static void schedule(
             Context context,
@@ -26,49 +30,24 @@ public class PartyReminder {
 
         long reminderTime;
 
-        if (TEST_MODE) {
+        try {
+            SimpleDateFormat format = new SimpleDateFormat(
+                    "dd/MM/yyyy", Locale.getDefault());
+            format.setLenient(false);
+            Date parsedDate = format.parse(partyDate);
+            if (parsedDate == null) return;
 
-            // בדיקה: התראה בעוד דקה
-            reminderTime = System.currentTimeMillis()
-                    + 60 * 1000;
-
-        } else {
-
-            try {
-                SimpleDateFormat format =
-                        new SimpleDateFormat(
-                                "dd/MM/yyyy",
-                                Locale.getDefault());
-
-                format.setLenient(false);
-
-                Date parsedDate = format.parse(partyDate);
-
-                if (parsedDate == null) {
-                    return;
-                }
-
-                Calendar reminder = Calendar.getInstance();
-                reminder.setTime(parsedDate);
-
-                // יום לפני המסיבה בשעה 10:00
-                reminder.add(Calendar.DAY_OF_YEAR, -1);
-                reminder.set(Calendar.HOUR_OF_DAY, 10);
-                reminder.set(Calendar.MINUTE, 0);
-                reminder.set(Calendar.SECOND, 0);
-                reminder.set(Calendar.MILLISECOND, 0);
-
-                reminderTime = reminder.getTimeInMillis();
-
-                // אם זמן התזכורת כבר עבר, לא קובעים אותה
-                if (reminderTime <= System.currentTimeMillis()) {
-                    return;
-                }
-
-            } catch (ParseException e) {
-                e.printStackTrace();
-                return;
-            }
+            Calendar reminder = Calendar.getInstance();
+            reminder.setTime(parsedDate);
+            reminder.add(Calendar.DAY_OF_YEAR, -1);
+            reminder.set(Calendar.HOUR_OF_DAY, 10);
+            reminder.set(Calendar.MINUTE, 0);
+            reminder.set(Calendar.SECOND, 0);
+            reminder.set(Calendar.MILLISECOND, 0);
+            reminderTime = reminder.getTimeInMillis();
+            if (reminderTime <= System.currentTimeMillis()) return;
+        } catch (ParseException e) {
+            return;
         }
 
         Intent intent = new Intent(
@@ -96,6 +75,36 @@ public class PartyReminder {
                     AlarmManager.RTC_WAKEUP,
                     reminderTime,
                     pendingIntent);
+            JSONObject savedReminder = new JSONObject();
+            try {
+                savedReminder.put("partyName", partyName);
+                savedReminder.put("partyDate", partyDate);
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(PREF_KEY_PREFIX + partyId, savedReminder.toString())
+                        .apply();
+            } catch (JSONException e) {
+                alarmManager.cancel(pendingIntent);
+            }
+        }
+    }
+
+    public static void restoreScheduledReminders(Context context) {
+        SharedPreferences preferences = context.getSharedPreferences(
+                PREFS_NAME, Context.MODE_PRIVATE);
+        for (Map.Entry<String, ?> entry : preferences.getAll().entrySet()) {
+            String key = entry.getKey();
+            Object value = entry.getValue();
+            if (!key.startsWith(PREF_KEY_PREFIX) || !(value instanceof String)) continue;
+            String partyId = key.substring(PREF_KEY_PREFIX.length());
+            try {
+                JSONObject reminder = new JSONObject((String) value);
+                schedule(context, partyId,
+                        reminder.optString("partyName"),
+                        reminder.optString("partyDate"));
+            } catch (JSONException ignored) {
+                preferences.edit().remove(key).apply();
+            }
         }
     }
 
@@ -124,5 +133,9 @@ public class PartyReminder {
         }
 
         pendingIntent.cancel();
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(PREF_KEY_PREFIX + partyId)
+                .apply();
     }
 }

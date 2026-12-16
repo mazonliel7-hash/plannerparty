@@ -1,6 +1,7 @@
 
 package com.example.liel;
 
+import androidx.appcompat.app.AppCompatActivity;
 import android.os.Bundle;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -33,7 +34,7 @@ import org.json.JSONObject;
 import java.util.List;
 import java.util.Map;
 
-public class AssistantActivity extends BaseActivity {
+public class AssistantActivity extends AppCompatActivity {
 
     private TextView chatMessages;
     private EditText messageInput;

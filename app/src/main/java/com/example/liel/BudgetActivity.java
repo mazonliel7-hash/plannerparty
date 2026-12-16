@@ -1,12 +1,15 @@
+
 package com.example.liel;
 
 import android.app.AlertDialog;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -14,6 +17,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.DocumentReference;
@@ -26,7 +30,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
-public class BudgetActivity extends BaseActivity {
+public class BudgetActivity extends AppCompatActivity {
 
     private FirebaseFirestore db;
     private String userId;
@@ -38,6 +42,8 @@ public class BudgetActivity extends BaseActivity {
 
     private ProgressBar budgetProgress;
     private LinearLayout expensesContainer;
+
+    private Button setBudgetButton, addExpenseButton, backButton;
 
     private double budget = 0;
     private double spent = 0;
@@ -79,12 +85,7 @@ public class BudgetActivity extends BaseActivity {
         partyId = getIntent().getStringExtra("partyId");
 
         if (partyId == null || partyId.isEmpty()) {
-            Toast.makeText(
-                    this,
-                    "לא נמצאה מסיבה",
-                    Toast.LENGTH_SHORT
-            ).show();
-
+            Toast.makeText(this, "לא נמצאה מסיבה", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
@@ -93,27 +94,26 @@ public class BudgetActivity extends BaseActivity {
         spentText = findViewById(R.id.spentText);
         remainingText = findViewById(R.id.remainingText);
 
-        budgetProgress = findViewById(R.id.budgetProgress);
         budgetStatusText = findViewById(R.id.budgetStatusText);
-
         emptyExpensesText = findViewById(R.id.emptyExpensesText);
-        expensesContainer = findViewById(R.id.expensesContainer);
         categorySummaryText = findViewById(R.id.categorySummaryText);
 
-        findViewById(R.id.setBudgetButton)
-                .setOnClickListener(v -> showBudgetDialog());
+        budgetProgress = findViewById(R.id.budgetProgress);
+        expensesContainer = findViewById(R.id.expensesContainer);
 
-        findViewById(R.id.addExpenseButton)
-                .setOnClickListener(v -> showExpenseDialog());
+        setBudgetButton = findViewById(R.id.setBudgetButton);
+        addExpenseButton = findViewById(R.id.addExpenseButton);
+        backButton = findViewById(R.id.backButton);
 
-        findViewById(R.id.backButton)
-                .setOnClickListener(v -> finish());
+        setBudgetButton.setOnClickListener(v -> showSetBudgetDialog());
+        addExpenseButton.setOnClickListener(v -> showAddExpenseDialog());
+        backButton.setOnClickListener(v -> finish());
 
         loadBudget();
         loadExpenses();
     }
 
-    private DocumentReference getPartyDocument() {
+    private DocumentReference getPartyReference() {
         return db.collection("users")
                 .document(userId)
                 .collection("parties")
@@ -121,496 +121,309 @@ public class BudgetActivity extends BaseActivity {
     }
 
     private void loadBudget() {
-        budgetListener = getPartyDocument()
+        budgetListener = getPartyReference()
                 .addSnapshotListener((snapshot, error) -> {
 
                     if (error != null) {
-                        Toast.makeText(
-                                this,
-                                "לא ניתן לטעון את התקציב",
-                                Toast.LENGTH_SHORT
-                        ).show();
+                        Toast.makeText(this,
+                                "שגיאה בטעינת התקציב",
+                                Toast.LENGTH_SHORT).show();
                         return;
                     }
 
                     if (snapshot != null && snapshot.exists()) {
-                        Object value = snapshot.get("budget");
-
-                        if (value instanceof Number) {
-                            budget = ((Number) value).doubleValue();
-                        } else {
-                            budget = 0;
-                        }
-
-                        updateBudgetDisplay();
+                        Double savedBudget = snapshot.getDouble("budget");
+                        budget = savedBudget == null ? 0 : savedBudget;
+                        updateSummary();
                     }
                 });
     }
 
     private void loadExpenses() {
-        expensesListener = getPartyDocument()
+        expensesListener = getPartyReference()
                 .collection("expenses")
                 .addSnapshotListener((snapshots, error) -> {
 
                     if (error != null) {
-                        Toast.makeText(
-                                this,
-                                "לא ניתן לטעון את ההוצאות",
-                                Toast.LENGTH_SHORT
-                        ).show();
+                        Toast.makeText(this,
+                                "שגיאה בטעינת ההוצאות",
+                                Toast.LENGTH_SHORT).show();
                         return;
                     }
 
-                    expensesContainer.removeAllViews();
-                    categoryTotals.clear();
                     spent = 0;
+                    categoryTotals.clear();
+                    expensesContainer.removeAllViews();
 
                     if (snapshots == null || snapshots.isEmpty()) {
                         emptyExpensesText.setVisibility(View.VISIBLE);
                         categorySummaryText.setText("עדיין אין הוצאות");
-
-                        updateBudgetDisplay();
+                        updateSummary();
                         return;
                     }
 
                     emptyExpensesText.setVisibility(View.GONE);
 
-                    for (DocumentSnapshot document :
-                            snapshots.getDocuments()) {
+                    for (DocumentSnapshot document : snapshots.getDocuments()) {
 
                         String name = document.getString("name");
+                        String category = document.getString("category");
 
-                        if (name == null || name.trim().isEmpty()) {
-                            name = "הוצאה";
-                        }
+                        Double amountValue = document.getDouble("amount");
+                        double amount = amountValue == null ? 0 : amountValue;
 
-                        Object amountValue = document.get("amount");
-
-                        double amount = amountValue instanceof Number
-                                ? ((Number) amountValue).doubleValue()
-                                : 0;
-
-                        String category =
-                                document.getString("category");
-
-                        if (category == null ||
-                                category.trim().isEmpty()) {
-                            category = "אחר";
-                        }
+                        if (name == null) name = "הוצאה";
+                        if (category == null) category = "אחר";
 
                         spent += amount;
 
                         categoryTotals.put(
                                 category,
-                                categoryTotals.getOrDefault(
-                                        category,
-                                        0.0
-                                ) + amount
+                                categoryTotals.getOrDefault(category, 0.0) + amount
                         );
 
-                        addExpenseCard(
-                                document,
+                        addExpenseRow(
+                                document.getId(),
                                 name,
-                                amount,
-                                category
+                                category,
+                                amount
                         );
                     }
 
                     updateCategorySummary();
-                    updateBudgetDisplay();
+                    updateSummary();
                 });
     }
 
-    private void updateBudgetDisplay() {
-        double remaining = budget - spent;
+    private void showSetBudgetDialog() {
 
-        budgetText.setText(
-                String.format("תקציב כולל: %.2f ₪", budget)
-        );
-
-        spentText.setText(
-                String.format("סך ההוצאות: %.2f ₪", spent)
-        );
-
-        remainingText.setText(
-                String.format("יתרה: %.2f ₪", remaining)
-        );
-
-        int progress = 0;
-
-        if (budget > 0) {
-            progress = (int) Math.min(
-                    100,
-                    Math.round((spent / budget) * 100)
-            );
-        }
-
-        budgetProgress.setProgress(progress);
-
-        if (budget <= 0) {
-
-            budgetStatusText.setText(
-                    "הגדירי תקציב כדי לעקוב אחרי ההוצאות"
-            );
-
-            budgetStatusText.setTextColor(DARK_PINK);
-
-        } else if (spent >= budget) {
-
-            budgetStatusText.setText(
-                    "שימי לב! הגעת לתקציב או חרגת ממנו"
-            );
-
-            budgetStatusText.setTextColor(Color.RED);
-
-        } else if (spent >= budget * 0.8) {
-
-            budgetStatusText.setText(
-                    "ניצלת כבר 80% מהתקציב"
-            );
-
-            budgetStatusText.setTextColor(DARK_PINK);
-
-        } else {
-
-            budgetStatusText.setText(
-                    "התקציב שלך בשליטה 💗"
-            );
-
-            budgetStatusText.setTextColor(PINK);
-        }
-    }
-
-    private void updateCategorySummary() {
-        if (categoryTotals.isEmpty()) {
-            categorySummaryText.setText("עדיין אין הוצאות");
-            return;
-        }
-
-        StringBuilder builder = new StringBuilder();
-
-        for (Map.Entry<String, Double> entry :
-                categoryTotals.entrySet()) {
-
-            builder.append(entry.getKey())
-                    .append(": ")
-                    .append(String.format(
-                            "%.2f ₪",
-                            entry.getValue()
-                    ))
-                    .append("\n");
-        }
-
-        categorySummaryText.setText(
-                builder.toString().trim()
-        );
-    }
-
-    private void showBudgetDialog() {
         EditText input = new EditText(this);
-
-        input.setHint("הכניסי סכום תקציב");
-
-        input.setInputType(
-                InputType.TYPE_CLASS_NUMBER |
-                        InputType.TYPE_NUMBER_FLAG_DECIMAL
-        );
-
-        input.setText(
-                budget > 0 ? String.valueOf(budget) : ""
-        );
-
-        input.setGravity(Gravity.CENTER);
-        input.setTextColor(DARK_PINK);
+        input.setHint("הכניסי את התקציב בשקלים");
+        input.setInputType(InputType.TYPE_CLASS_NUMBER
+                | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        input.setTextSize(17);
+        input.setPadding(30, 25, 30, 25);
 
         new AlertDialog.Builder(this)
-                .setTitle("הגדרת תקציב")
+                .setTitle("הגדרת תקציב 💗")
+                .setMessage("מה התקציב הכולל של המסיבה?")
                 .setView(input)
                 .setPositiveButton("שמירה", (dialog, which) -> {
 
-                    String text = input.getText()
-                            .toString()
-                            .trim();
+                    String value = input.getText().toString().trim();
 
-                    if (text.isEmpty()) {
-                        Toast.makeText(
-                                this,
-                                "הכניסי סכום תקין",
-                                Toast.LENGTH_SHORT
-                        ).show();
+                    if (value.isEmpty()) {
+                        Toast.makeText(this,
+                                "הכניסי סכום",
+                                Toast.LENGTH_SHORT).show();
                         return;
                     }
 
                     try {
-                        double newBudget =
-                                Double.parseDouble(text);
+                        double newBudget = Double.parseDouble(value);
 
-                        if (newBudget < 0) {
-                            Toast.makeText(
-                                    this,
-                                    "התקציב לא יכול להיות שלילי",
-                                    Toast.LENGTH_SHORT
-                            ).show();
+                        if (newBudget <= 0 || Double.isInfinite(newBudget)) {
+                            Toast.makeText(this,
+                                    "התקציב חייב להיות גדול מאפס",
+                                    Toast.LENGTH_SHORT).show();
                             return;
                         }
 
-                        getPartyDocument()
+                        getPartyReference()
                                 .update("budget", newBudget)
                                 .addOnSuccessListener(unused ->
-                                        Toast.makeText(
-                                                this,
-                                                "התקציב נשמר",
-                                                Toast.LENGTH_SHORT
-                                        ).show())
+                                        Toast.makeText(this,
+                                                "התקציב נשמר בהצלחה 💗",
+                                                Toast.LENGTH_SHORT).show())
                                 .addOnFailureListener(e ->
-                                        Toast.makeText(
-                                                this,
-                                                "שמירת התקציב נכשלה",
-                                                Toast.LENGTH_SHORT
-                                        ).show());
+                                        Toast.makeText(this,
+                                                "שגיאה בשמירת התקציב",
+                                                Toast.LENGTH_SHORT).show());
 
                     } catch (NumberFormatException e) {
-                        Toast.makeText(
-                                this,
+                        Toast.makeText(this,
                                 "הכניסי סכום תקין",
-                                Toast.LENGTH_SHORT
-                        ).show();
+                                Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("ביטול", null)
                 .show();
     }
 
-    private void showExpenseDialog() {
-        showExpenseForm(
-                null,
-                "",
-                "",
-                "אחר",
-                false
-        );
-    }
-
-    private void showEditExpenseDialog(
-            DocumentSnapshot document,
-            String name,
-            double amount,
-            String category) {
-
-        showExpenseForm(
-                document,
-                name,
-                String.valueOf(amount),
-                category,
-                true
-        );
-    }
-
-    private void showExpenseForm(
-            DocumentSnapshot document,
-            String oldName,
-            String oldAmount,
-            String oldCategory,
-            boolean editing) {
+    private void showAddExpenseDialog() {
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(30, 10, 30, 0);
+        layout.setPadding(45, 15, 45, 10);
 
         EditText nameInput = new EditText(this);
         nameInput.setHint("שם ההוצאה");
-        nameInput.setText(oldName);
-        nameInput.setTextColor(DARK_PINK);
-
+        nameInput.setTextSize(16);
         layout.addView(nameInput);
 
         EditText amountInput = new EditText(this);
         amountInput.setHint("סכום בשקלים");
-
-        amountInput.setInputType(
-                InputType.TYPE_CLASS_NUMBER |
-                        InputType.TYPE_NUMBER_FLAG_DECIMAL
-        );
-
-        amountInput.setText(oldAmount);
-        amountInput.setTextColor(DARK_PINK);
-
+        amountInput.setInputType(InputType.TYPE_CLASS_NUMBER
+                | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amountInput.setTextSize(16);
         layout.addView(amountInput);
 
         TextView categoryLabel = new TextView(this);
-        categoryLabel.setText("קטגוריה");
+        categoryLabel.setText("בחרי קטגוריה:");
         categoryLabel.setTextColor(DARK_PINK);
         categoryLabel.setTextSize(16);
-        categoryLabel.setPadding(0, 12, 0, 6);
-
+        categoryLabel.setPadding(0, 20, 0, 5);
         layout.addView(categoryLabel);
 
         Spinner categorySpinner = new Spinner(this);
 
-        ArrayAdapter<String> adapter =
-                new ArrayAdapter<>(
-                        this,
-                        android.R.layout.simple_spinner_item,
-                        categories
-                );
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this,
+                android.R.layout.simple_spinner_item,
+                categories
+        );
 
         adapter.setDropDownViewResource(
                 android.R.layout.simple_spinner_dropdown_item
         );
 
         categorySpinner.setAdapter(adapter);
-
-        int selected = 0;
-
-        for (int i = 0; i < categories.length; i++) {
-            if (categories[i].equals(oldCategory)) {
-                selected = i;
-                break;
-            }
-        }
-
-        categorySpinner.setSelection(selected);
         layout.addView(categorySpinner);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(
-                        editing
-                                ? "עריכת הוצאה"
-                                : "הוספת הוצאה"
-                )
+        new AlertDialog.Builder(this)
+                .setTitle("הוספת הוצאה 💗")
                 .setView(layout)
-                .setPositiveButton("שמירה", null)
-                .setNegativeButton("ביטול", null)
-                .create();
+                .setPositiveButton("הוספה", (dialog, which) -> {
 
-        dialog.setOnShowListener(d ->
-                dialog.getButton(
-                        AlertDialog.BUTTON_POSITIVE
-                ).setOnClickListener(v -> {
+                    String name = nameInput.getText().toString().trim();
+                    String amountString = amountInput.getText().toString().trim();
+                    String category = categorySpinner.getSelectedItem().toString();
 
-                    String name = nameInput.getText()
-                            .toString()
-                            .trim();
-
-                    String amountText = amountInput.getText()
-                            .toString()
-                            .trim();
-
-                    if (name.isEmpty() ||
-                            amountText.isEmpty()) {
-
-                        Toast.makeText(
-                                this,
-                                "מלאי שם וסכום",
-                                Toast.LENGTH_SHORT
-                        ).show();
-
+                    if (name.isEmpty() || amountString.isEmpty()) {
+                        Toast.makeText(this,
+                                "יש למלא שם וסכום",
+                                Toast.LENGTH_SHORT).show();
                         return;
                     }
-
-                    double amount;
 
                     try {
-                        amount = Double.parseDouble(
-                                amountText
-                        );
+                        double amount = Double.parseDouble(amountString);
+
+                        if (amount <= 0 || Double.isInfinite(amount)) {
+                            Toast.makeText(this,
+                                    "הסכום חייב להיות גדול מאפס",
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+
+                        Map<String, Object> expense = new HashMap<>();
+                        expense.put("name", name);
+                        expense.put("amount", amount);
+                        expense.put("category", category);
+                        expense.put("createdAt", FieldValue.serverTimestamp());
+
+                        getPartyReference()
+                                .collection("expenses")
+                                .add(expense)
+                                .addOnSuccessListener(documentReference ->
+                                        Toast.makeText(this,
+                                                "ההוצאה נוספה בהצלחה 💗",
+                                                Toast.LENGTH_SHORT).show())
+                                .addOnFailureListener(e ->
+                                        Toast.makeText(this,
+                                                "שגיאה בהוספת ההוצאה",
+                                                Toast.LENGTH_SHORT).show());
 
                     } catch (NumberFormatException e) {
-
-                        Toast.makeText(
-                                this,
+                        Toast.makeText(this,
                                 "הכניסי סכום תקין",
-                                Toast.LENGTH_SHORT
-                        ).show();
-
-                        return;
+                                Toast.LENGTH_SHORT).show();
                     }
-
-                    if (amount <= 0) {
-                        Toast.makeText(
-                                this,
-                                "הסכום חייב להיות גדול מאפס",
-                                Toast.LENGTH_SHORT
-                        ).show();
-
-                        return;
-                    }
-
-                    String category =
-                            categorySpinner.getSelectedItem()
-                                    .toString();
-
-                    Map<String, Object> values =
-                            new HashMap<>();
-
-                    values.put("name", name);
-                    values.put("amount", amount);
-                    values.put("category", category);
-
-                    if (editing && document != null) {
-
-                        document.getReference()
-                                .update(values)
-                                .addOnSuccessListener(unused -> {
-                                    Toast.makeText(
-                                            this,
-                                            "ההוצאה עודכנה",
-                                            Toast.LENGTH_SHORT
-                                    ).show();
-
-                                    dialog.dismiss();
-                                })
-                                .addOnFailureListener(e ->
-                                        Toast.makeText(
-                                                this,
-                                                "עדכון ההוצאה נכשל",
-                                                Toast.LENGTH_SHORT
-                                        ).show());
-
-                    } else {
-
-                        values.put(
-                                "createdAt",
-                                FieldValue.serverTimestamp()
-                        );
-
-                        getPartyDocument()
-                                .collection("expenses")
-                                .add(values)
-                                .addOnSuccessListener(reference -> {
-                                    Toast.makeText(
-                                            this,
-                                            "ההוצאה נוספה",
-                                            Toast.LENGTH_SHORT
-                                    ).show();
-
-                                    dialog.dismiss();
-                                })
-                                .addOnFailureListener(e ->
-                                        Toast.makeText(
-                                                this,
-                                                "הוספת ההוצאה נכשלה",
-                                                Toast.LENGTH_SHORT
-                                        ).show());
-                    }
-                }));
-
-        dialog.show();
+                })
+                .setNegativeButton("ביטול", null)
+                .show();
     }
 
-    private void addExpenseCard(
-            DocumentSnapshot document,
+    private void updateSummary() {
+
+        budgetText.setText(String.format(
+                java.util.Locale.getDefault(),
+                "תקציב כולל: %.2f ₪",
+                budget
+        ));
+
+        spentText.setText(String.format(
+                java.util.Locale.getDefault(),
+                "סך ההוצאות: %.2f ₪",
+                spent
+        ));
+
+        double remaining = budget - spent;
+
+        remainingText.setText(String.format(
+                java.util.Locale.getDefault(),
+                "יתרה: %.2f ₪",
+                remaining
+        ));
+
+        if (budget <= 0) {
+            budgetProgress.setProgress(0);
+            budgetStatusText.setText("הגדירי תקציב כדי לעקוב אחרי ההוצאות");
+            budgetStatusText.setTextColor(DARK_PINK);
+            return;
+        }
+
+        int percentage = (int) Math.min(100, (spent / budget) * 100);
+        budgetProgress.setProgress(percentage);
+
+        if (spent > budget) {
+            budgetStatusText.setText("חרגת מהתקציב! כדאי לבדוק את ההוצאות");
+            budgetStatusText.setTextColor(Color.RED);
+        } else if (spent >= budget * 0.8) {
+            budgetStatusText.setText("שימי לב! ניצלת יותר מ־80% מהתקציב");
+            budgetStatusText.setTextColor(DARK_PINK);
+        } else {
+            budgetStatusText.setText("ניצלת " + percentage + "% מהתקציב 💗");
+            budgetStatusText.setTextColor(PINK);
+        }
+    }
+
+    private void updateCategorySummary() {
+
+        if (categoryTotals.isEmpty()) {
+            categorySummaryText.setText("עדיין אין הוצאות");
+            return;
+        }
+
+        StringBuilder summary = new StringBuilder();
+
+        for (Map.Entry<String, Double> entry : categoryTotals.entrySet()) {
+
+            summary.append("• ")
+                    .append(entry.getKey())
+                    .append(": ")
+                    .append(String.format(
+                            java.util.Locale.getDefault(),
+                            "%.2f ₪",
+                            entry.getValue()
+                    ))
+                    .append("\n");
+        }
+
+        categorySummaryText.setText(summary.toString().trim());
+    }
+
+    private void addExpenseRow(
+            String documentId,
             String name,
-            double amount,
-            String category) {
+            String category,
+            double amount
+    ) {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(24, 18, 24, 18);
-
-        card.setBackgroundResource(
-                R.drawable.edit_text_background
-        );
+        card.setPadding(25, 20, 25, 20);
+        card.setBackgroundResource(R.drawable.edit_text_background);
 
         LinearLayout.LayoutParams cardParams =
                 new LinearLayout.LayoutParams(
@@ -618,93 +431,61 @@ public class BudgetActivity extends BaseActivity {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                 );
 
-        cardParams.setMargins(0, 0, 0, 14);
+        cardParams.setMargins(0, 8, 0, 8);
         card.setLayoutParams(cardParams);
 
-        TextView details = new TextView(this);
+        TextView nameText = new TextView(this);
+        nameText.setText(name);
+        nameText.setTextColor(DARK_PINK);
+        nameText.setTextSize(18);
+        nameText.setTypeface(null, Typeface.BOLD);
 
-        details.setText(
-                name + "\n" +
-                        category + "\n" +
-                        String.format("%.2f ₪", amount)
+        TextView detailsText = new TextView(this);
+        detailsText.setText(
+                category + "  •  " +
+                        String.format(
+                                java.util.Locale.getDefault(),
+                                "%.2f ₪",
+                                amount
+                        )
+        );
+        detailsText.setTextColor(PINK);
+        detailsText.setTextSize(16);
+        detailsText.setPadding(0, 8, 0, 8);
+
+        Button deleteButton = new Button(this);
+        deleteButton.setText("מחיקת הוצאה");
+        deleteButton.setTextColor(Color.WHITE);
+        deleteButton.setBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(DARK_PINK)
         );
 
-        details.setTextColor(DARK_PINK);
-        details.setTextSize(17);
-        details.setGravity(Gravity.CENTER);
+        deleteButton.setOnClickListener(v ->
+                new AlertDialog.Builder(this)
+                        .setTitle("מחיקת הוצאה")
+                        .setMessage("למחוק את ההוצאה \"" + name + "\"?")
+                        .setPositiveButton("מחיקה", (dialog, which) ->
+                                getPartyReference()
+                                        .collection("expenses")
+                                        .document(documentId)
+                                        .delete()
+                                        .addOnSuccessListener(unused ->
+                                                Toast.makeText(this,
+                                                        "ההוצאה נמחקה",
+                                                        Toast.LENGTH_SHORT).show())
+                                        .addOnFailureListener(e ->
+                                                Toast.makeText(this,
+                                                        "לא ניתן למחוק את ההוצאה",
+                                                        Toast.LENGTH_SHORT).show()))
+                        .setNegativeButton("ביטול", null)
+                        .show()
+        );
 
-        card.addView(details);
-
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.setGravity(Gravity.CENTER);
-        buttons.setPadding(0, 10, 0, 0);
-
-        TextView editButton =
-                makeActionText("✎ עריכה", PINK);
-
-        editButton.setOnClickListener(v ->
-                showEditExpenseDialog(
-                        document,
-                        name,
-                        amount,
-                        category
-                ));
-
-        TextView deleteButton =
-                makeActionText("✕ מחיקה", Color.RED);
-
-        deleteButton.setOnClickListener(v -> {
-
-            new AlertDialog.Builder(this)
-                    .setTitle("מחיקת הוצאה")
-                    .setMessage(
-                            "למחוק את ההוצאה \"" +
-                                    name + "\"?"
-                    )
-                    .setPositiveButton(
-                            "מחיקה",
-                            (dialog, which) ->
-                                    document.getReference()
-                                            .delete()
-                                            .addOnSuccessListener(unused ->
-                                                    Toast.makeText(
-                                                            this,
-                                                            "ההוצאה נמחקה",
-                                                            Toast.LENGTH_SHORT
-                                                    ).show())
-                                            .addOnFailureListener(e ->
-                                                    Toast.makeText(
-                                                            this,
-                                                            "מחיקת ההוצאה נכשלה",
-                                                            Toast.LENGTH_SHORT
-                                                    ).show())
-                    )
-                    .setNegativeButton("ביטול", null)
-                    .show();
-        });
-
-        buttons.addView(editButton);
-        buttons.addView(deleteButton);
-
-        card.addView(buttons);
+        card.addView(nameText);
+        card.addView(detailsText);
+        card.addView(deleteButton);
 
         expensesContainer.addView(card);
-    }
-
-    private TextView makeActionText(
-            String text,
-            int color) {
-
-        TextView view = new TextView(this);
-
-        view.setText(text);
-        view.setTextColor(color);
-        view.setTextSize(16);
-        view.setGravity(Gravity.CENTER);
-        view.setPadding(24, 8, 24, 8);
-
-        return view;
     }
 
     @Override

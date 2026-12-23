@@ -2,14 +2,18 @@
 package com.example.liel;
 
 import androidx.appcompat.app.AppCompatActivity;
+
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-
 
 import com.google.firebase.ai.FirebaseAI;
 import com.google.firebase.ai.GenerativeModel;
@@ -27,6 +31,7 @@ import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -36,9 +41,10 @@ import java.util.Map;
 
 public class AssistantActivity extends AppCompatActivity {
 
-    private TextView chatMessages;
+    private LinearLayout messageContainer;
     private EditText messageInput;
     private Button sendButton;
+    private Button backButton;
     private ScrollView chatScroll;
 
     private GenerativeModelFutures model;
@@ -49,27 +55,35 @@ public class AssistantActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         setContentView(R.layout.activity_assistant);
 
-        chatMessages = findViewById(R.id.chatMessages);
+        messageContainer = findViewById(R.id.messageContainer);
         messageInput = findViewById(R.id.messageInput);
         sendButton = findViewById(R.id.sendButton);
+        backButton = findViewById(R.id.backButton);
         chatScroll = findViewById(R.id.chatScroll);
 
-        Button backButton = findViewById(R.id.backButton);
-
+        // כפתור חזרה
         backButton.setOnClickListener(v -> finish());
 
+        // גם כפתור החזרה של המכשיר יפעל כרגיל
+
+        appendMessage(
+                "העוזרת",
+                "היי! ✨ אני Party AI.\n\n" +
+                        "אני כאן כדי לעזור לך לתכנן אירועים, " +
+                        "לבחור רעיונות, לארגן משימות ולנהל תקציב.\n\n" +
+                        "במה נתחיל?"
+        );
+
+        // חיבור Firebase AI
         try {
 
-            // App Check - debug provider for development
             FirebaseAppCheck.getInstance()
                     .installAppCheckProviderFactory(
                             DebugAppCheckProviderFactory.getInstance()
                     );
 
-            // Initialize Firebase AI Logic
             Schema responseSchema = Schema.obj(
                     Map.of(
                             "answer", Schema.str(),
@@ -77,8 +91,10 @@ public class AssistantActivity extends AppCompatActivity {
                     ),
                     List.of()
             );
+
             GenerationConfig.Builder configBuilder =
                     new GenerationConfig.Builder();
+
             configBuilder.responseMimeType = "application/json";
             configBuilder.responseSchema = responseSchema;
 
@@ -95,7 +111,8 @@ public class AssistantActivity extends AppCompatActivity {
 
             appendMessage(
                     "העוזרת",
-                    "לא הצלחתי להתחבר לשירות AI. בדקי את הגדרות Firebase."
+                    "לא הצלחתי להתחבר לשירות AI. " +
+                            "בדקי את הגדרות Firebase."
             );
         }
 
@@ -114,6 +131,7 @@ public class AssistantActivity extends AppCompatActivity {
         );
     }
 
+    // שליחת הודעה
     private void sendMessage() {
 
         String userText = messageInput.getText()
@@ -125,12 +143,10 @@ public class AssistantActivity extends AppCompatActivity {
         }
 
         if (model == null) {
-
             appendMessage(
                     "העוזרת",
-                    "החיבור ל־Gemini עדיין לא מוכן. בדקי את Firebase."
+                    "החיבור ל-AI עדיין לא מוכן. בדקי את Firebase."
             );
-
             return;
         }
 
@@ -143,12 +159,13 @@ public class AssistantActivity extends AppCompatActivity {
 
         messageInput.setText("");
         sendButton.setEnabled(false);
+        sendButton.setText("...");
 
         String prompt =
                 "את עוזרת חכמה באפליקציית Party Planner. " +
                         "את עוזרת לתכנן מסיבות ואירועים, לבחור רעיונות, " +
                         "לארגן משימות, אורחים, תקציב, אוכל וקישוטים. " +
-                        "עני תמיד בעברית, בצורה ידידותית, ברורה ומעשית. " +
+                        "עני תמיד בעברית בצורה ידידותית, ברורה ומעשית. " +
                         "אם המשתמשת שואלת משהו שאינו קשור למסיבות, " +
                         "אפשר לענות גם עליו בצורה כללית. " +
                         "אל תמציאי מידע על נתוני האפליקציה שאין לך גישה אליהם. " +
@@ -157,7 +174,7 @@ public class AssistantActivity extends AppCompatActivity {
                         "ו-suggestedTasks היא רשימת משימות קצרות ורלוונטיות. " +
                         "אם אין משימות להציע, החזירי רשימה ריקה.\n\n" +
                         "היסטוריית השיחה:\n" +
-                        conversationHistory.toString() +
+                        conversationHistory +
                         "\nהעוזרת:";
 
         Content content = new Content.Builder()
@@ -172,29 +189,25 @@ public class AssistantActivity extends AppCompatActivity {
                 new FutureCallback<GenerateContentResponse>() {
 
                     @Override
-                    public void onSuccess(
-                            GenerateContentResponse result) {
+                    public void onSuccess(GenerateContentResponse result) {
 
-                        String answer = parseAssistantResponse(result.getText());
-
-                        final String finalAnswer = answer;
+                        String answer =
+                                parseAssistantResponse(result.getText());
 
                         conversationHistory
                                 .append("עוזרת: ")
-                                .append(finalAnswer)
+                                .append(answer)
                                 .append("\n");
 
                         runOnUiThread(() -> {
 
-                            appendMessage(
-                                    "העוזרת",
-                                    finalAnswer
-                            );
+                            appendMessage("העוזרת", answer);
 
                             sendButton.setEnabled(true);
+addOnUserLeaveHintListener();                            sendButton.setText("שליחה");
                         });
                     }
-
+זה י
                     @Override
                     public void onFailure(Throwable t) {
 
@@ -207,6 +220,7 @@ public class AssistantActivity extends AppCompatActivity {
                             );
 
                             sendButton.setEnabled(true);
+                            sendButton.setText("שליחה");
                         });
                     }
                 },
@@ -214,14 +228,19 @@ public class AssistantActivity extends AppCompatActivity {
         );
     }
 
+    // עיבוד תשובת ה-AI
     private String parseAssistantResponse(String responseText) {
+
         if (responseText == null || responseText.trim().isEmpty()) {
             return "לא קיבלתי תשובה. נסי לשאול שוב.";
         }
 
         try {
+
             JSONObject response = new JSONObject(responseText);
+
             String answer = response.optString("answer", "").trim();
+
             JSONArray tasks = response.optJSONArray("suggestedTasks");
 
             if (answer.isEmpty()) {
@@ -229,31 +248,84 @@ public class AssistantActivity extends AppCompatActivity {
             }
 
             StringBuilder formatted = new StringBuilder(answer);
+
             if (tasks != null && tasks.length() > 0) {
+
                 formatted.append("\n\nמשימות שכדאי לשקול:");
+
                 for (int i = 0; i < tasks.length(); i++) {
+
                     String task = tasks.optString(i, "").trim();
+
                     if (!task.isEmpty()) {
                         formatted.append("\n• ").append(task);
                     }
                 }
             }
+
             return formatted.toString();
+
         } catch (JSONException e) {
-            return "לא הצלחתי לקרוא את התשובה. נסי לנסח את הבקשה שוב.";
+
+            return "לא הצלחתי לקרוא את התשובה. נסי שוב.";
         }
     }
 
-    private void appendMessage(
-            String sender,
-            String message) {
+    // יצירת בועת הודעה
+    private void appendMessage(String sender, String message) {
 
-        chatMessages.append(
-                "\n\n" + sender + ":\n" + message
-        );
+        boolean isUser = sender.equals("את");
+
+        LinearLayout messageLayout = new LinearLayout(this);
+        messageLayout.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout.LayoutParams messageParams =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                );
+
+        messageParams.gravity = isUser ? Gravity.END : Gravity.START;
+        messageParams.setMargins(0, 0, 0, dp(14));
+
+        TextView senderView = new TextView(this);
+        senderView.setText(isUser ? "את" : "✦ Party AI");
+        senderView.setTextSize(12);
+        senderView.setTextColor(Color.rgb(160, 100, 125));
+        senderView.setPadding(dp(5), dp(2), dp(5), dp(5));
+
+        TextView messageView = new TextView(this);
+        messageView.setText(message);
+        messageView.setTextSize(16);
+        messageView.setTextColor(Color.rgb(55, 45, 50));
+        messageView.setTextDirection(View.TEXT_DIRECTION_RTL);
+        messageView.setGravity(Gravity.RIGHT);
+        messageView.setMaxWidth(dp(290));
+        messageView.setPadding(dp(15), dp(12), dp(15), dp(12));
+
+        GradientDrawable bubble = new GradientDrawable();
+
+        if (isUser) {
+            bubble.setColor(Color.rgb(252, 225, 235));
+        } else {
+            bubble.setColor(Color.WHITE);
+        }
+
+        bubble.setCornerRadius(dp(18));
+        messageView.setBackground(bubble);
+
+        messageLayout.addView(senderView);
+        messageLayout.addView(messageView);
+
+        messageContainer.addView(messageLayout, messageParams);
 
         chatScroll.post(() ->
                 chatScroll.fullScroll(View.FOCUS_DOWN)
         );
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources()
+                .getDisplayMetrics().density + 0.5f);
     }
 }
